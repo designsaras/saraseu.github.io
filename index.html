@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>saraseu | design</title>
     <link rel="stylesheet" href="style.css?v=7" />
+    <script src="/analytics.js?v=1" defer></script>
   </head>
   <body>
     <nav class="nav" aria-label="Primary">
@@ -121,6 +122,7 @@
             if (hovered === body) hovered = null;
           });
           btn.addEventListener("click", () => {
+            if (window.trackProjectClick) window.trackProjectClick(project.href, "home");
             window.location.href = project.href;
           });
 
