@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Stats — Sara Seu</title>
+    <!-- Private stats dashboard. It reads GoatCounter's API with a token that is
+         pasted in the browser and kept only in that browser (localStorage).
+         No token lives in this file or in the repo. This page is not tracked. -->
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@200,400,600,700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" />
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #111;
+        --soft: #8a8a8a;
+        --line: #e4e4e4;
+        --bar: #111;
+        --bar-2: #c9c9c9;
+        --bg: #fff;
+        --gutter: clamp(16px, 5vw, 64px);
+        --display: "Bebas Neue", "Oswald", "Arial Narrow", sans-serif;
+        --text: "General Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: var(--text);
+        color: var(--ink);
+        background: var(--bg);
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: inherit; }
+      button, input { font: inherit; color: inherit; }
+
+      .topbar {
+        position: sticky; top: 0; z-index: 10;
+        display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+        padding: 24px var(--gutter);
+        font-size: 16px;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(6px);
+      }
+      .topbar a { text-decoration: none; }
+      .topbar .right { display: flex; gap: 20px; align-items: baseline; }
+      .link {
+        background: none; border: 0; padding: 0 0 2px; cursor: pointer;
+        position: relative; font-size: 16px;
+      }
+      .topbar a, .link { position: relative; padding-bottom: 2px; }
+      .topbar a::after, .link::after {
+        content: ""; position: absolute; left: 0; bottom: 0; height: 1px; width: 0;
+        background: currentColor; transition: width 0.2s ease;
+      }
+      .topbar a:hover::after, .link:hover::after, .link:focus-visible::after { width: 100%; }
+      .muted { color: var(--soft); font-weight: 200; }
+
+      main { padding: 6vh var(--gutter) 96px; max-width: 1280px; margin: 0 auto; }
+
+      h1 {
+        margin: 0;
+        font-family: var(--display); font-weight: 400; text-transform: uppercase;
+        font-size: clamp(56px, 10vw, 140px); line-height: 0.82;
+      }
+      .sub { margin: 20px 0 0; font-size: 20px; font-weight: 200; line-height: 1.4; max-width: 560px; }
+
+      /* pill buttons, same as the falling chips on the home page */
+      .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 40px 0 0; }
+      .pill {
+        padding: 8px 16px; border-radius: 999px; border: 1px solid var(--ink);
+        background: #fff; cursor: pointer; font-size: 16px; letter-spacing: 0.02em;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+      .pill:hover, .pill[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+      .kpis {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 24px; margin: 48px 0 0; padding: 20px 0 0; border-top: 1px solid var(--ink);
+      }
+      .kpi dt { font-size: 13px; font-weight: 600; }
+      .kpi dd { margin: 4px 0 0; font-family: var(--display); font-size: clamp(56px, 7vw, 88px); line-height: 0.9; font-variant-numeric: tabular-nums; }
+      .kpi small { display: block; font-size: 13px; font-weight: 200; color: var(--soft); margin-top: 6px; }
+
+      section.block { margin: 72px 0 0; }
+      .block h2 {
+        margin: 0 0 4px; font-size: 13px; font-weight: 600; text-transform: lowercase;
+        padding-top: 20px; border-top: 1px solid var(--ink);
+        display: flex; justify-content: space-between; gap: 16px;
+      }
+      .block h2 span { font-weight: 200; color: var(--soft); }
+
+      .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); column-gap: 64px; }
+      .grid2 section.block { margin-top: 56px; }
+
+      /* daily chart */
+      .chart { display: flex; align-items: flex-end; gap: 4px; height: 200px; margin-top: 24px; }
+      .chart .col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; min-width: 0; }
+      .chart .bar { width: 100%; max-width: 48px; background: var(--bar); min-height: 1px; border-radius: 2px 2px 0 0; }
+      .chart .bar.zero { background: var(--line); }
+      .chart .val { font-size: 12px; font-weight: 400; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+      .axis { display: flex; gap: 4px; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+      .axis span { flex: 1; text-align: center; font-size: 11px; font-weight: 200; color: var(--soft); white-space: nowrap; overflow: hidden; min-width: 0; }
+
+      /* ranked lists */
+      ol.rank { list-style: none; margin: 16px 0 0; padding: 0; }
+      ol.rank li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+      .row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; font-size: 16px; }
+      .row .name { overflow-wrap: anywhere; }
+      .row .num { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+      .row .num .muted { font-weight: 200; }
+      .track { height: 4px; background: var(--line); margin-top: 8px; border-radius: 2px; overflow: hidden; }
+      .track i { display: block; height: 100%; background: var(--bar); border-radius: 2px; }
+      .empty { font-weight: 200; color: var(--soft); padding: 16px 0; margin: 0; }
+
+      /* projects table */
+      .projects { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 16px; }
+      .projects th { text-align: right; font-size: 13px; font-weight: 600; padding: 8px 0; }
+      .projects th:first-child { text-align: left; }
+      .projects td { padding: 12px 0; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; vertical-align: top; }
+      .projects td:first-child { text-align: left; }
+      .projects td.n { width: 90px; font-weight: 600; }
+      .projects .pname { display: flex; gap: 12px; align-items: baseline; }
+      .projects .pnum { font-weight: 200; color: var(--soft); font-size: 13px; }
+      .projects .from { display: block; font-size: 12px; font-weight: 200; color: var(--soft); margin-top: 4px; }
+      .legend { font-size: 13px; font-weight: 200; color: var(--soft); margin: 10px 0 0; line-height: 1.5; }
+
+      /* login */
+      .login { margin: 40px 0 0; max-width: 560px; }
+      .login label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+      .login .field { display: flex; gap: 8px; flex-wrap: wrap; }
+      .login input {
+        flex: 1 1 240px; min-width: 0; padding: 10px 16px; border: 1px solid var(--ink); border-radius: 999px;
+        font-size: 16px; font-weight: 400; background: #fff;
+      }
+      .login ol { margin: 32px 0 0; padding-left: 20px; font-weight: 200; line-height: 1.6; font-size: 16px; }
+      .login ol strong { font-weight: 600; }
+      .note { font-size: 13px; font-weight: 200; color: var(--soft); margin: 12px 0 0; line-height: 1.5; }
+      .error { margin: 24px 0 0; padding: 16px 20px; border: 1px solid var(--ink); border-radius: 16px; font-size: 15px; line-height: 1.5; }
+      .status { margin: 24px 0 0; font-size: 15px; font-weight: 200; color: var(--soft); min-height: 1.5em; }
+
+      footer { padding: 0 var(--gutter) 48px; max-width: 1280px; margin: 0 auto; font-size: 13px; font-weight: 200; color: var(--soft); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+      [hidden] { display: none !important; }
+
+      @media (max-width: 640px) {
+        .topbar { padding: 20px var(--gutter); font-size: 14px; }
+        .link { font-size: 14px; }
+        .grid2 { grid-template-columns: 1fr; }
+        .chart { gap: 2px; height: 160px; }
+        .chart .val { font-size: 10px; }
+        .axis { gap: 2px; }
+        .projects td.n { width: 64px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a href="/">← home</a>
+      <div class="right" id="session" hidden>
+        <button class="link" id="skip" type="button"></button>
+        <button class="link" id="logout" type="button">esci</button>
+      </div>
+    </header>
+
+    <main>
+      <h1>Stats</h1>
+
+      <!-- shown when there is no token in this browser -->
+      <div id="login" hidden>
+        <p class="sub">Chi passa da <em>saraseu.com</em>, da dove arriva e cosa guarda.</p>
+        <form class="login" id="login-form">
+          <label for="token">Token API di GoatCounter</label>
+          <div class="field">
+            <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="incolla qui il token" required />
+            <button class="pill" type="submit">entra</button>
+          </div>
+          <p class="note">Il token resta solo in questo browser. Non viene salvato sul sito né nel repository.</p>
+          <ol>
+            <li>Apri <a href="https://saraseu.goatcounter.com/user/api" target="_blank" rel="noopener">saraseu.goatcounter.com → Settings → API</a>.</li>
+            <li>Premi <strong>New API key</strong>, dagli un nome (per es. “dashboard”) e spunta solo <strong>Read statistics</strong>.</li>
+            <li>Copia il token che compare e incollalo qui sopra.</li>
+          </ol>
+        </form>
+        <div class="error" id="login-error" hidden></div>
+      </div>
+
+      <!-- the dashboard -->
+      <div id="dash" hidden>
+        <p class="sub" id="period-label"></p>
+        <div class="pills" role="group" aria-label="Periodo">
+          <button class="pill" type="button" data-range="today">oggi</button>
+          <button class="pill" type="button" data-range="7">7 giorni</button>
+          <button class="pill" type="button" data-range="30">30 giorni</button>
+          <button class="pill" type="button" data-range="all">da sempre</button>
+        </div>
+
+        <div class="status" id="status" aria-live="polite"></div>
+        <div class="error" id="error" hidden></div>
+
+        <div id="content" hidden>
+          <dl class="kpis">
+            <div class="kpi"><dt>visitatori</dt><dd id="k-visitors">–</dd><small>persone diverse sul sito</small></div>
+            <div class="kpi"><dt>click sui progetti</dt><dd id="k-clicks">–</dd><small>da home, work e frecce</small></div>
+            <div class="kpi"><dt>cv aperto</dt><dd id="k-cvview">–</dd><small>pdf aperto nel browser</small></div>
+            <div class="kpi"><dt>cv scaricato</dt><dd id="k-cvdl">–</dd><small>pdf scaricato</small></div>
+          </dl>
+
+          <section class="block">
+            <h2>visite al giorno <span>pagine ed eventi</span></h2>
+            <div class="chart" id="chart"></div>
+            <div class="axis" id="axis"></div>
+          </section>
+
+          <section class="block">
+            <h2>progetti <span>visitatori della pagina · click verso il progetto</span></h2>
+            <table class="projects">
+              <thead><tr><th>progetto</th><th>visite</th><th>click</th></tr></thead>
+              <tbody id="projects"></tbody>
+            </table>
+            <p class="legend">Le visite contano chi ha aperto la pagina del progetto (anche da un link diretto). I click contano chi ci è arrivato cliccando dentro il sito; sotto il nome trovi da dove.</p>
+          </section>
+
+          <div class="grid2">
+            <section class="block">
+              <h2>pagine più viste</h2>
+              <ol class="rank" id="pages"></ol>
+            </section>
+            <section class="block">
+              <h2>provenienza <span>da dove arrivano</span></h2>
+              <ol class="rank" id="refs"></ol>
+            </section>
+            <section class="block">
+              <h2>paesi</h2>
+              <ol class="rank" id="locations"></ol>
+            </section>
+            <section class="block">
+              <h2>dispositivi <span>per larghezza dello schermo</span></h2>
+              <ol class="rank" id="sizes"></ol>
+            </section>
+            <section class="block">
+              <h2>browser</h2>
+              <ol class="rank" id="browsers"></ol>
+            </section>
+            <section class="block">
+              <h2>sistemi</h2>
+              <ol class="rank" id="systems"></ol>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <span>dati da GoatCounter · nessun cookie</span>
+      <a href="https://saraseu.goatcounter.com" target="_blank" rel="noopener">apri GoatCounter</a>
+    </footer>
+
+    <script>
+      (function () {
+        var SITE = "https://saraseu.goatcounter.com";
+        var SINCE = new Date(2026, 11, 2); // tracking started on 2 Dec 2026
+        var TOKEN_KEY = "stats-token";
+
+        // Same list and order as the work page.
+        var PROJECTS = [
+          ["maeus", "Mæus"],
+          ["aus-wien", "Aus Wien"],
+          ["divento-pesaro", "DiVento Pesaro"],
+          ["signum", "Signum"],
+          ["shh", "Shh…"],
+          ["fata-cornelia", "Fata Cornelia"],
+        ];
+        var PAGE_NAMES = { "/": "home", "/work": "work", "/curriculum": "curriculum" };
+        PROJECTS.forEach(function (p) { PAGE_NAMES["/" + p[0]] = p[1]; });
+
+        var SIZE_NAMES = { Phones: "telefono", Phone: "telefono", "Large phones, small tablets": "telefono grande / tablet piccolo", "Tablets and small laptops": "tablet / portatile piccolo", "Computer monitors": "computer", "Computer monitors larger than HD": "schermo grande", "(unknown)": "sconosciuto" };
+        var WHERE_NAMES = { home: "home", work: "work", next: "progetto successivo", nav: "frecce" };
+
+        var $ = function (id) { return document.getElementById(id); };
+
+        // Storage can be blocked (private mode): fall back to memory.
+        var mem = {};
+        function store(k, v) {
+          try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { if (v == null) delete mem[k]; else mem[k] = v; }
+        }
+        function load(k) {
+          try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; }
+        }
+
+        var range = "7";
+        try { range = sessionStorage.getItem("stats-range") || "7"; } catch (e) {}
+
+        // ---- "don't count my visits" (GoatCounter's count.js reads localStorage.skipgc) ----
+        function renderSkip() {
+          var on = load("skipgc") === "t";
+          $("skip").textContent = on ? "le tue visite: escluse" : "le tue visite: contate";
+          $("skip").title = on
+            ? "Su questo browser le tue visite a saraseu.com non vengono contate. Clicca per contarle di nuovo."
+            : "Su questo browser anche le tue visite a saraseu.com vengono contate. Clicca per escluderle.";
+        }
+        $("skip").addEventListener("click", function () {
+          store("skipgc", load("skipgc") === "t" ? null : "t");
+          renderSkip();
+        });
+
+        $("logout").addEventListener("click", function () {
+          store(TOKEN_KEY, null);
+          show();
+        });
+
+        $("login-form").addEventListener("submit", function (e) {
+          e.preventDefault();
+          var t = $("token").value.trim();
+          if (!t) return;
+          store(TOKEN_KEY, t);
+          $("token").value = "";
+          show();
+        });
+
+        Array.prototype.forEach.call(document.querySelectorAll("[data-range]"), function (b) {
+          b.addEventListener("click", function () {
+            range = b.getAttribute("data-range");
+            try { sessionStorage.setItem("stats-range", range); } catch (e) {}
+            refresh();
+          });
+        });
+
+        function show(loginError) {
+          var hasToken = !!load(TOKEN_KEY);
+          $("login").hidden = hasToken;
+          $("dash").hidden = !hasToken;
+          $("session").hidden = !hasToken;
+          $("login-error").hidden = !loginError;
+          if (loginError) $("login-error").textContent = loginError;
+          renderSkip();
+          if (hasToken) refresh();
+          else $("token").focus();
+        }
+
+        // ---- dates ----
+        function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+        function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+        function period() {
+          var today = startOfDay(new Date());
+          var start;
+          if (range === "today") start = today;
+          else if (range === "all") start = SINCE;
+          else start = addDays(today, -(parseInt(range, 10) - 1));
+          if (start < SINCE) start = SINCE;
+          var end = new Date();
+          end.setMinutes(0, 0, 0);
+          end.setHours(end.getHours() + 1);
+          return { start: start, end: end };
+        }
+        var fmtDay = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" });
+        var fmtLong = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric" });
+        var fmtNum = new Intl.NumberFormat("it-IT");
+
+        // ---- API ----
+        function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+        function api(path, params, tries) {
+          tries = tries || 0;
+          var qs = Object.keys(params || {}).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]); }).join("&");
+          return fetch(SITE + "/api/v0/" + path + (qs ? "?" + qs : ""), {
+            headers: { Authorization: "Bearer " + load(TOKEN_KEY), "Content-Type": "application/json" },
+          }).then(function (r) {
+            if (r.status === 429 && tries < 4) {
+              var wait = (parseFloat(r.headers.get("X-Rate-Limit-Reset")) || 1) * 1000;
+              return sleep(Math.min(wait, 5000) + 200).then(function () { return api(path, params, tries + 1); });
+            }
+            if (!r.ok) {
+              return r.text().then(function (t) {
+                var err = new Error(t || r.statusText);
+                err.status = r.status;
+                throw err;
+              });
+            }
+            return r.json();
+          });
+        }
+
+        var ticket = 0;
+        function refresh() {
+          var my = ++ticket;
+          Array.prototype.forEach.call(document.querySelectorAll("[data-range]"), function (b) {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-range") === range));
+          });
+          var p = period();
+          var lastDay = addDays(startOfDay(new Date()), 0);
+          $("period-label").textContent =
+            p.start.getTime() === lastDay.getTime()
+              ? "Oggi, " + fmtLong.format(p.start) + "."
+              : "Dal " + fmtLong.format(p.start) + " a oggi.";
+          $("status").textContent = "Carico i dati…";
+          $("error").hidden = true;
+
+          var params = { start: p.start.toISOString(), end: p.end.toISOString() };
+          var withLimit = function (n) { var o = Object.assign({}, params); o.limit = n; return o; };
+
+          // One request at a time: GoatCounter's API has a low rate limit.
+          var jobs = [
+            ["total", "stats/total", params],
+            ["hits", "stats/hits", withLimit(100)],
+            ["toprefs", "stats/toprefs", withLimit(10)],
+            ["locations", "stats/locations", withLimit(10)],
+            ["sizes", "stats/sizes", withLimit(10)],
+            ["browsers", "stats/browsers", withLimit(10)],
+            ["systems", "stats/systems", withLimit(10)],
+          ];
+          var data = {};
+          var chain = Promise.resolve();
+          jobs.forEach(function (j) {
+            chain = chain.then(function () {
+              if (my !== ticket) return;
+              return api(j[1], j[2]).then(function (res) { data[j[0]] = res; });
+            });
+          });
+          chain
+            .then(function () {
+              if (my !== ticket) return;
+              render(data, p);
+              $("status").textContent = "Aggiornato alle " + new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ".";
+            })
+            .catch(function (e) {
+              if (my !== ticket) return;
+              $("status").textContent = "";
+              if (e.status === 401 || e.status === 403) {
+                store(TOKEN_KEY, null);
+                show("GoatCounter non ha accettato il token. Controlla di averlo copiato tutto e che abbia il permesso “Read statistics”, poi riprova.");
+                return;
+              }
+              $("error").hidden = false;
+              $("error").textContent =
+                e instanceof TypeError
+                  ? "Non riesco a raggiungere GoatCounter. Controlla la connessione e ricarica la pagina."
+                  : "GoatCounter ha risposto con un errore" + (e.status ? " (" + e.status + ")" : "") + ": " + String(e.message).slice(0, 200);
+            });
+        }
+
+        // ---- render ----
+        function el(tag, cls, text) {
+          var n = document.createElement(tag);
+          if (cls) n.className = cls;
+          if (text != null) n.textContent = text;
+          return n;
+        }
+        function cleanPath(p) {
+          p = (p || "/").split("?")[0].replace(/\/index\.html$/, "/").replace(/\.html$/, "");
+          if (p.length > 1) p = p.replace(/\/+$/, "");
+          return p || "/";
+        }
+
+        function rankList(id, items, emptyText) {
+          var ol = $(id);
+          ol.textContent = "";
+          items = items.filter(function (x) { return x.count > 0; });
+          if (!items.length) {
+            ol.appendChild(el("li", "empty", emptyText || "Ancora nessun dato."));
+            return;
+          }
+          var max = Math.max.apply(null, items.map(function (x) { return x.count; }));
+          var total = items.reduce(function (s, x) { return s + x.count; }, 0);
+          items.forEach(function (x) {
+            var li = el("li");
+            var row = el("div", "row");
+            row.appendChild(el("span", "name", x.name));
+            var num = el("span", "num", fmtNum.format(x.count));
+            if (x.showPct !== false && total > 0) num.appendChild(el("span", "muted", "  " + Math.round((x.count / total) * 100) + "%"));
+            row.appendChild(num);
+            li.appendChild(row);
+            var track = el("div", "track");
+            var bar = el("i");
+            bar.style.width = Math.max(2, (x.count / max) * 100) + "%";
+            track.appendChild(bar);
+            li.appendChild(track);
+            ol.appendChild(li);
+          });
+        }
+
+        function statItems(res, rename) {
+          return ((res && res.stats) || []).map(function (s) {
+            var name = s.name || "";
+            if (rename) name = rename(name, s);
+            return { name: name, count: s.count || 0 };
+          });
+        }
+
+        function render(data, p) {
+          var hits = (data.hits && data.hits.hits) || [];
+          var byPath = {};
+          hits.forEach(function (h) {
+            var key = h.event ? h.path : cleanPath(h.path);
+            if (!byPath[key]) byPath[key] = { count: 0, titles: [] };
+            byPath[key].count += h.count || 0;
+            if (h.title) byPath[key].titles.push(h.title);
+          });
+          var count = function (path) { return (byPath[path] && byPath[path].count) || 0; };
+
+          // KPIs
+          var total = data.total || {};
+          var visitors = Math.max(0, (total.total || 0) - (total.total_events || 0));
+          $("k-visitors").textContent = fmtNum.format(visitors);
+          var clicks = 0;
+          Object.keys(byPath).forEach(function (k) { if (/^click\//.test(k)) clicks += byPath[k].count; });
+          $("k-clicks").textContent = fmtNum.format(clicks);
+          $("k-cvview").textContent = fmtNum.format(count("cv/view"));
+          $("k-cvdl").textContent = fmtNum.format(count("cv/download"));
+
+          // Daily chart (includes events, as GoatCounter's own total does)
+          var daily = {};
+          (total.stats || []).forEach(function (s) { daily[s.day] = s.daily || 0; });
+          var days = [];
+          for (var d = startOfDay(p.start); d <= startOfDay(new Date()); d = addDays(d, 1)) days.push(d);
+          var iso = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+          var vals = days.map(function (d) { return daily[iso(d)] || 0; });
+          var max = Math.max.apply(null, vals.concat([1]));
+          var chart = $("chart"), axis = $("axis");
+          chart.textContent = "";
+          axis.textContent = "";
+          var every = days.length > 14 ? Math.ceil(days.length / 8) : 1;
+          days.forEach(function (d, i) {
+            var col = el("div", "col");
+            col.title = fmtDay.format(d) + ": " + vals[i];
+            if (days.length <= 31 && (days.length <= 14 || vals[i] === max)) col.appendChild(el("span", "val", vals[i] ? String(vals[i]) : ""));
+            var bar = el("div", "bar" + (vals[i] ? "" : " zero"));
+            bar.style.height = vals[i] ? Math.max(2, (vals[i] / max) * 85) + "%" : "1px";
+            col.appendChild(bar);
+            chart.appendChild(col);
+            axis.appendChild(el("span", null, i % every === 0 ? fmtDay.format(d) : ""));
+          });
+
+          // Projects
+          var tbody = $("projects");
+          tbody.textContent = "";
+          PROJECTS.forEach(function (pr, i) {
+            var tr = el("tr");
+            var td = el("td");
+            var name = el("div", "pname");
+            name.appendChild(el("span", "pnum", String(i + 1).padStart(2, "0")));
+            name.appendChild(el("span", null, pr[1]));
+            td.appendChild(name);
+            // "maeus (from home)" → "home"
+            var froms = {};
+            ((byPath["click/" + pr[0]] || {}).titles || []).forEach(function (t) {
+              var m = /\(from ([^)]+)\)/.exec(t);
+              if (m) froms[WHERE_NAMES[m[1]] || m[1]] = true;
+            });
+            var list = Object.keys(froms);
+            if (list.length) td.appendChild(el("span", "from", "da " + list.join(", ")));
+            tr.appendChild(td);
+            tr.appendChild(el("td", "n", fmtNum.format(count("/" + pr[0]))));
+            tr.appendChild(el("td", "n", fmtNum.format(count("click/" + pr[0]))));
+            tbody.appendChild(tr);
+          });
+
+          // Pages (no events)
+          var pages = Object.keys(byPath)
+            .filter(function (k) { return k.charAt(0) === "/"; })
+            .map(function (k) { return { name: PAGE_NAMES[k] || k, count: byPath[k].count, showPct: false }; })
+            .sort(function (a, b) { return b.count - a.count; })
+            .slice(0, 10);
+          rankList("pages", pages);
+
+          rankList("refs", statItems(data.toprefs, function (n) { return n === "" ? "accesso diretto" : n; }), "Ancora nessun dato.");
+          var countries = null;
+          try { countries = new Intl.DisplayNames(["it"], { type: "region" }); } catch (e) {}
+          rankList("locations", statItems(data.locations, function (n, s) {
+            if (countries && /^[A-Z]{2}$/.test(s.id || "")) { try { return countries.of(s.id); } catch (e) {} }
+            return n || "sconosciuto";
+          }));
+          rankList("sizes", statItems(data.sizes, function (n) { return SIZE_NAMES[n] || n || "sconosciuto"; }));
+          rankList("browsers", statItems(data.browsers, function (n) { return n || "sconosciuto"; }));
+          rankList("systems", statItems(data.systems, function (n) { return n || "sconosciuto"; }));
+
+          $("content").hidden = false;
+        }
+
+        show();
+      })();
+    </script>
+  </body>
+</html>
