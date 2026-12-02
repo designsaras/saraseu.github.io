@@ -1,7 +1,7 @@
 // GoatCounter analytics (https://www.goatcounter.com): no cookies, no banner.
 // The only setting to change is GOATCOUNTER_CODE below.
 (function () {
-  var GOATCOUNTER_CODE = "GOATCOUNTER_CODE"; // e.g. "saraseu" for saraseu.goatcounter.com
+  var GOATCOUNTER_CODE = "saraseu"; // saraseu.goatcounter.com
 
   var PROJECTS = ["maeus", "aus-wien", "divento-pesaro", "signum", "shh", "fata-cornelia"];
 
