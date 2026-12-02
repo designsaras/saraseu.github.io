@@ -413,7 +413,10 @@
           jobs.forEach(function (j) {
             chain = chain.then(function () {
               if (my !== ticket) return;
-              return api(j[1], j[2]).then(function (res) { data[j[0]] = res; });
+              return api(j[1], j[2]).then(
+                function (res) { data[j[0]] = res; },
+                function (e) { e.step = j[1]; throw e; }
+              );
             });
           });
           chain
@@ -430,12 +433,30 @@
                 show("GoatCounter non ha accettato il token. Controlla di averlo copiato tutto e che abbia il permesso “Read statistics”, poi riprova.");
                 return;
               }
-              $("error").hidden = false;
-              $("error").textContent =
-                e instanceof TypeError
-                  ? "Non riesco a raggiungere GoatCounter. Controlla la connessione e ricarica la pagina."
-                  : "GoatCounter ha risposto con un errore" + (e.status ? " (" + e.status + ")" : "") + ": " + String(e.message).slice(0, 200);
+              if (e.status) {
+                showError("GoatCounter ha risposto con un errore (" + e.status + ") su " + e.step + ": " + String(e.message).slice(0, 200));
+                return;
+              }
+              // The request never got an answer. Find out why with a plain request
+              // (no token, no preflight): if that one gets through, the network is fine
+              // and only the request with the token is being stopped.
+              fetch(SITE + "/api/v0/me", { cache: "no-store" })
+                .then(function () {
+                  showError(
+                    "GoatCounter si raggiunge, ma il browser ha fermato la richiesta con il token (" + (e.step || "") + ": " + e.message + "). Prova a ricaricare la pagina; se resta così, mandami questo messaggio."
+                  );
+                })
+                .catch(function () {
+                  showError(
+                    "Il browser sta bloccando GoatCounter, quindi la pagina non può leggere i dati. Su iPhone di solito è la protezione dai tracker di Safari: Impostazioni → App → Safari → Avanzate → Protezione avanzata da tracciamento e fingerprinting, impostala su “Navigazione privata” invece di “Tutta la navigazione”. Può essere anche un’app che blocca la pubblicità o una VPN. Sul computer la dashboard dovrebbe funzionare."
+                  );
+                });
             });
+        }
+
+        function showError(text) {
+          $("error").hidden = false;
+          $("error").textContent = text;
         }
 
         // ---- render ----
