@@ -5,9 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Stats — Sara Seu</title>
-    <!-- Private stats dashboard. It reads GoatCounter's API with a token that is
-         pasted in the browser and kept only in that browser (localStorage).
-         No token lives in this file or in the repo. This page is not tracked. -->
+    <!-- Private stats dashboard. Every hour the "Stats" GitHub Action downloads the
+         GoatCounter stats and publishes them encrypted (AES-GCM, key from a password)
+         as stats.json on the stats-data branch. This page fetches that file and
+         decrypts it in the browser with the password, which is kept only in this
+         browser. Nothing readable is public. This page is not tracked. -->
     <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@200,400,600,700&display=swap" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" />
     <style>
@@ -166,21 +168,16 @@
     <main>
       <h1>Stats</h1>
 
-      <!-- shown when there is no token in this browser -->
+      <!-- shown until the password is entered in this browser -->
       <div id="login" hidden>
         <p class="sub">Chi passa da <em>saraseu.com</em>, da dove arriva e cosa guarda.</p>
         <form class="login" id="login-form">
-          <label for="token">Token API di GoatCounter</label>
+          <label for="password">Password</label>
           <div class="field">
-            <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="incolla qui il token" required />
+            <input id="password" type="password" autocomplete="current-password" spellcheck="false" placeholder="la password delle statistiche" required />
             <button class="pill" type="submit">entra</button>
           </div>
-          <p class="note">Il token resta solo in questo browser. Non viene salvato sul sito né nel repository.</p>
-          <ol>
-            <li>Apri <a href="https://saraseu.goatcounter.com/user/api" target="_blank" rel="noopener">saraseu.goatcounter.com → Settings → API</a>.</li>
-            <li>Premi <strong>New API key</strong>, dagli un nome (per es. “dashboard”) e spunta solo <strong>Read statistics</strong>.</li>
-            <li>Copia il token che compare e incollalo qui sopra.</li>
-          </ol>
+          <p class="note">È la password che hai salvato su GitHub come STATS_PASSWORD. Resta solo in questo browser.</p>
         </form>
         <div class="error" id="login-error" hidden></div>
       </div>
@@ -258,9 +255,9 @@
 
     <script>
       (function () {
-        var SITE = "https://saraseu.goatcounter.com";
+        var DATA_URL = "https://raw.githubusercontent.com/designsaras/saraseu.github.io/stats-data/stats.json";
         var SINCE = new Date(2026, 11, 2); // tracking started on 2 Dec 2026
-        var TOKEN_KEY = "stats-token";
+        var PASS_KEY = "stats-password";
 
         // Same list and order as the work page.
         var PROJECTS = [
@@ -305,153 +302,130 @@
         });
 
         $("logout").addEventListener("click", function () {
-          store(TOKEN_KEY, null);
+          store(PASS_KEY, null);
+          plain = null;
           show();
         });
 
         $("login-form").addEventListener("submit", function (e) {
           e.preventDefault();
-          var t = $("token").value.trim();
+          var t = $("password").value;
           if (!t) return;
-          store(TOKEN_KEY, t);
-          $("token").value = "";
-          show();
+          $("password").value = "";
+          $("login-error").hidden = true;
+          open(t).then(function (ok) {
+            if (ok) {
+              store(PASS_KEY, t);
+              show();
+            } else {
+              show(lastError);
+            }
+          });
         });
 
         Array.prototype.forEach.call(document.querySelectorAll("[data-range]"), function (b) {
           b.addEventListener("click", function () {
             range = b.getAttribute("data-range");
             try { sessionStorage.setItem("stats-range", range); } catch (e) {}
-            refresh();
+            draw();
           });
         });
 
+        var plain = null; // the decrypted stats
+        var lastError = "";
+
         function show(loginError) {
-          var hasToken = !!load(TOKEN_KEY);
-          $("login").hidden = hasToken;
-          $("dash").hidden = !hasToken;
-          $("session").hidden = !hasToken;
+          var hasPass = !!load(PASS_KEY);
+          var unlocked = hasPass && !!plain;
+          $("login").hidden = unlocked;
+          $("dash").hidden = !unlocked;
+          $("session").hidden = !unlocked;
           $("login-error").hidden = !loginError;
           if (loginError) $("login-error").textContent = loginError;
           renderSkip();
-          if (hasToken) refresh();
-          else $("token").focus();
+          if (unlocked) draw();
+          else if (hasPass) {
+            open(load(PASS_KEY)).then(function (ok) {
+              if (ok) show();
+              else {
+                if (/password/.test(lastError)) store(PASS_KEY, null);
+                show(lastError);
+              }
+            });
+          } else $("password").focus();
+        }
+
+        // ---- data: fetch stats.json and decrypt it (AES-GCM, PBKDF2-SHA256) ----
+        function b64(s) {
+          var bin = atob(s), out = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          return out;
+        }
+        function open(password) {
+          if (!window.crypto || !crypto.subtle) {
+            lastError = "Questo browser non sa decifrare i dati. Prova con Safari, Chrome o Firefox aggiornati.";
+            return Promise.resolve(false);
+          }
+          return fetch(DATA_URL + "?t=" + Math.floor(Date.now() / 60000), { cache: "no-store" })
+            .then(function (r) {
+              if (r.status === 404) throw { msg: "I dati non ci sono ancora. Controlla su GitHub che l'automazione “Stats” sia partita (scheda Actions) e che i due secret siano impostati." };
+              if (!r.ok) throw { msg: "Non riesco a scaricare i dati (errore " + r.status + "). Riprova tra poco." };
+              return r.json();
+            }, function () {
+              throw { msg: "Non riesco a scaricare i dati. Controlla la connessione e ricarica la pagina." };
+            })
+            .then(function (enc) {
+              return crypto.subtle
+                .importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"])
+                .then(function (base) {
+                  return crypto.subtle.deriveKey(
+                    { name: "PBKDF2", salt: b64(enc.salt), iterations: enc.iterations, hash: "SHA-256" },
+                    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]
+                  );
+                })
+                .then(function (key) {
+                  return crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(enc.iv) }, key, b64(enc.data));
+                })
+                .then(function (buf) {
+                  plain = JSON.parse(new TextDecoder().decode(buf));
+                  return true;
+                }, function () {
+                  throw { msg: "La password non è giusta." };
+                });
+            })
+            .catch(function (e) {
+              lastError = (e && e.msg) || "Qualcosa non ha funzionato: " + e;
+              return false;
+            });
         }
 
         // ---- dates ----
         function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
         function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
-        function period() {
-          var today = startOfDay(new Date());
-          var start;
-          if (range === "today") start = today;
-          else if (range === "all") start = SINCE;
-          else start = addDays(today, -(parseInt(range, 10) - 1));
-          if (start < SINCE) start = SINCE;
-          var end = new Date();
-          end.setMinutes(0, 0, 0);
-          end.setHours(end.getHours() + 1);
-          return { start: start, end: end };
-        }
+        function parseDay(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
         var fmtDay = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" });
         var fmtLong = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric" });
         var fmtNum = new Intl.NumberFormat("it-IT");
 
-        // ---- API ----
-        function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-        function api(path, params, tries) {
-          tries = tries || 0;
-          var qs = Object.keys(params || {}).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]); }).join("&");
-          return fetch(SITE + "/api/v0/" + path + (qs ? "?" + qs : ""), {
-            headers: { Authorization: "Bearer " + load(TOKEN_KEY), "Content-Type": "application/json" },
-          }).then(function (r) {
-            if (r.status === 429 && tries < 4) {
-              var wait = (parseFloat(r.headers.get("X-Rate-Limit-Reset")) || 1) * 1000;
-              return sleep(Math.min(wait, 5000) + 200).then(function () { return api(path, params, tries + 1); });
-            }
-            if (!r.ok) {
-              return r.text().then(function (t) {
-                var err = new Error(t || r.statusText);
-                err.status = r.status;
-                throw err;
-              });
-            }
-            return r.json();
-          });
-        }
-
-        var ticket = 0;
-        function refresh() {
-          var my = ++ticket;
+        function draw() {
           Array.prototype.forEach.call(document.querySelectorAll("[data-range]"), function (b) {
             b.setAttribute("aria-pressed", String(b.getAttribute("data-range") === range));
           });
-          var p = period();
-          var lastDay = addDays(startOfDay(new Date()), 0);
-          $("period-label").textContent =
-            p.start.getTime() === lastDay.getTime()
-              ? "Oggi, " + fmtLong.format(p.start) + "."
-              : "Dal " + fmtLong.format(p.start) + " a oggi.";
-          $("status").textContent = "Carico i dati…";
           $("error").hidden = true;
-
-          var params = { start: p.start.toISOString(), end: p.end.toISOString() };
-          var withLimit = function (n) { var o = Object.assign({}, params); o.limit = n; return o; };
-
-          // One request at a time: GoatCounter's API has a low rate limit.
-          var jobs = [
-            ["total", "stats/total", params],
-            ["hits", "stats/hits", withLimit(100)],
-            ["toprefs", "stats/toprefs", withLimit(10)],
-            ["locations", "stats/locations", withLimit(10)],
-            ["sizes", "stats/sizes", withLimit(10)],
-            ["browsers", "stats/browsers", withLimit(10)],
-            ["systems", "stats/systems", withLimit(10)],
-          ];
-          var data = {};
-          var chain = Promise.resolve();
-          jobs.forEach(function (j) {
-            chain = chain.then(function () {
-              if (my !== ticket) return;
-              return api(j[1], j[2]).then(
-                function (res) { data[j[0]] = res; },
-                function (e) { e.step = j[1]; throw e; }
-              );
-            });
-          });
-          chain
-            .then(function () {
-              if (my !== ticket) return;
-              render(data, p);
-              $("status").textContent = "Aggiornato alle " + new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ".";
-            })
-            .catch(function (e) {
-              if (my !== ticket) return;
-              $("status").textContent = "";
-              if (e.status === 401 || e.status === 403) {
-                store(TOKEN_KEY, null);
-                show("GoatCounter non ha accettato il token. Controlla di averlo copiato tutto e che abbia il permesso “Read statistics”, poi riprova.");
-                return;
-              }
-              if (e.status) {
-                showError("GoatCounter ha risposto con un errore (" + e.status + ") su " + e.step + ": " + String(e.message).slice(0, 200));
-                return;
-              }
-              // The request never got an answer. Find out why with a plain request
-              // (no token, no preflight): if that one gets through, the network is fine
-              // and only the request with the token is being stopped.
-              fetch(SITE + "/api/v0/me", { cache: "no-store" })
-                .then(function () {
-                  showError(
-                    "GoatCounter si raggiunge, ma il browser ha fermato la richiesta con il token (" + (e.step || "") + ": " + e.message + "). Prova a ricaricare la pagina; se resta così, mandami questo messaggio."
-                  );
-                })
-                .catch(function () {
-                  showError(
-                    "Il browser sta bloccando GoatCounter, quindi la pagina non può leggere i dati. Su iPhone di solito è la protezione dai tracker di Safari: Impostazioni → App → Safari → Avanzate → Protezione avanzata da tracciamento e fingerprinting, impostala su “Navigazione privata” invece di “Tutta la navigazione”. Può essere anche un’app che blocca la pubblicità o una VPN. Sul computer la dashboard dovrebbe funzionare."
-                  );
-                });
-            });
+          var data = plain.ranges[range] || plain.ranges["7"];
+          var start = parseDay(data.start);
+          var gen = new Date(plain.generated);
+          var today = startOfDay(new Date());
+          $("period-label").textContent =
+            start.getTime() === today.getTime()
+              ? "Oggi, " + fmtLong.format(start) + "."
+              : "Dal " + fmtLong.format(start) + " a oggi.";
+          $("status").textContent =
+            "Dati aggiornati " +
+            (startOfDay(gen).getTime() === today.getTime() ? "oggi" : "il " + fmtDay.format(gen)) +
+            " alle " + gen.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) +
+            ". Si aggiornano da soli ogni ora.";
+          render(data, { start: start, end: gen });
         }
 
         function showError(text) {
