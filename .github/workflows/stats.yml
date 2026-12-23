@@ -1,0 +1,44 @@
+# Every hour, download the GoatCounter stats, encrypt them with STATS_PASSWORD
+# and publish them as stats.json on the "stats-data" branch, which
+# saraseu.com/stats reads. The branch keeps one commit only (force-pushed).
+name: Stats
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats
+  cancel-in-progress: true
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet cryptography
+      - name: Download and encrypt
+        env:
+          GOATCOUNTER_TOKEN: ${{ secrets.GOATCOUNTER_TOKEN }}
+          STATS_PASSWORD: ${{ secrets.STATS_PASSWORD }}
+        run: |
+          mkdir -p /tmp/out && cd /tmp/out
+          python "$GITHUB_WORKSPACE/.github/scripts/stats.py"
+      - name: Publish to the stats-data branch
+        run: |
+          cd /tmp/out
+          git init -q -b stats-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stats.json
+          git commit -q -m "Update stats"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" stats-data
